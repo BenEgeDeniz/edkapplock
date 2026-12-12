@@ -29,8 +29,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 
-class LockOverlayActivity : ComponentActivity() {
+class LockOverlayActivity : FragmentActivity() {
     private var promptStarted = false
     private var targetPackage: String? = null
 
