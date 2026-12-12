@@ -18,6 +18,7 @@ class AppLockAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var lockedPackages: Set<String> = emptySet()
     @Volatile private var lockOnScreenOff = true
+    private var inputMethodPackages: Set<String> = emptySet()
     private var previousForegroundPackage: String? = null
     private val ignoredPackages = setOf(
         "com.android.systemui",
@@ -28,7 +29,7 @@ class AppLockAccessibilityService : AccessibilityService() {
         "com.miui.home",
         "com.huawei.android.launcher",
         "com.oppo.launcher",
-        "com OnePlus.launcher",
+        "net.oneplus.launcher",
     )
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -39,6 +40,10 @@ class AppLockAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        inputMethodPackages = getSystemService(InputMethodManager::class.java)
+            .enabledInputMethodList
+            .map { it.packageName }
+            .toSet()
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
         serviceScope.launch {
             AppPreferences.settings(this@AppLockAccessibilityService).collect { settings ->
@@ -75,16 +80,14 @@ class AppLockAccessibilityService : AccessibilityService() {
 
     private fun isIgnoredPackage(packageName: String): Boolean {
         if (packageName == applicationContext.packageName || packageName in ignoredPackages) return true
-        val inputMethods = getSystemService(InputMethodManager::class.java)
-            .enabledInputMethodList
-            .map { it.packageName }
-        return packageName in inputMethods
+        return packageName in inputMethodPackages
     }
 
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenOffReceiver) }
+        UnlockedSessionManager.clear()
         serviceScope.cancel()
         super.onDestroy()
     }
