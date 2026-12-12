@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">App Lock</string>
+    <string name="accessibility_service_name">App Lock foreground monitor</string>
+    <string name="accessibility_service_description">Detects which app is in the foreground to protect apps you select.</string>
+    <string name="unlock_prompt">Use your fingerprint, face, or device screen lock</string>
+    <string name="authentication_setup_required">Set up a strong biometric or device screen lock to use App Lock.</string>
+</resources>
