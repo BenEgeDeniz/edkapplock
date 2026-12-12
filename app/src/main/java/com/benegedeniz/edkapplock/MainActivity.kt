@@ -25,14 +25,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -128,15 +129,15 @@ private fun AppLockApp(permissionRefresh: Int) {
             }
         },
     ) { padding ->
-        when (selectedSection) {
-            AppSection.Setup -> SetupScreen(
-                permissionRefresh = permissionRefresh,
-                onChooseApps = { selectedSection = AppSection.Apps },
-            )
-            AppSection.Apps -> AppsScreen()
-            AppSection.Settings -> SettingsScreen()
-        }.let { content ->
-            Column(modifier = Modifier.fillMaxSize().padding(padding)) { content() }
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            when (selectedSection) {
+                AppSection.Setup -> SetupScreen(
+                    permissionRefresh = permissionRefresh,
+                    onChooseApps = { selectedSection = AppSection.Apps },
+                )
+                AppSection.Apps -> AppsScreen(permissionRefresh)
+                AppSection.Settings -> SettingsScreen()
+            }
         }
     }
 }
@@ -205,13 +206,28 @@ private fun SetupScreen(permissionRefresh: Int, onChooseApps: () -> Unit) {
 
         Text("Optional", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SetupAction(
-            title = "Background reliability",
-            detail = when {
-                overlayAllowed && batteryUnrestricted -> "Recommended permissions are enabled"
-                else -> "Allow overlay and unrestricted battery use for more reliable protection"
+            title = "Display over other apps",
+            detail = if (overlayAllowed) "Allowed" else "Optional; may help Android start the lock screen reliably",
+            status = if (overlayAllowed) "On" else "Set up",
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                )
             },
-            status = if (overlayAllowed && batteryUnrestricted) "Ready" else "Review",
-            onClick = { selectedSystemSettings(context) },
+        )
+        SetupAction(
+            title = "Unrestricted battery use",
+            detail = if (batteryUnrestricted) "Allowed" else "Optional; may help keep monitoring active",
+            status = if (batteryUnrestricted) "On" else "Set up",
+            onClick = {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
+                    )
+                }.onFailure {
+                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            },
         )
         Text(
             "Unlock with a strong fingerprint or face biometric when your device supports it, or use your screen lock.",
@@ -245,11 +261,11 @@ private fun SetupAction(title: String, detail: String, status: String, onClick: 
 }
 
 @Composable
-private fun AppsScreen() {
+private fun AppsScreen(permissionRefresh: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by AppPreferences.settings(context).collectAsState(initial = LockSettings())
-    val apps = remember {
+    val apps = remember(permissionRefresh) {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val activities = context.packageManager.queryIntentActivities(
             intent,
@@ -279,18 +295,12 @@ private fun AppsScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
         )
-        BasicTextField(
+        OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-            decorationBox = { innerTextField ->
-                if (search.isEmpty()) {
-                    Text("Search by app or package", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                innerTextField()
-            },
+            label = { Text("Search apps") },
         )
         FilterChip(
             selected = showProtectedOnly,
@@ -343,7 +353,7 @@ private fun SettingsScreen() {
         SettingRow(
             title = "Lock when screen turns off",
             detail = if (settings.lockOnScreenOff) {
-                "Unlocked apps stay available until the screen turns off."
+                "Unlocked apps stay available until the screen turns off or their timer ends."
             } else {
                 "Unlocked apps lock again when you leave them."
             },
@@ -358,18 +368,26 @@ private fun SettingsScreen() {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Unlock duration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
             Text(
-                "Choose how long an app stays unlocked. Leaving the app locks it immediately when the setting above is off.",
+                if (settings.lockOnScreenOff) {
+                    "Choose how long an app stays unlocked, or keep it open until the screen turns off."
+                } else {
+                    "Turn on screen-off relocking to use a timer. Apps lock as soon as you leave them while this is off."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             timeoutOptions.forEach { (duration, label) ->
                 val selected = settings.unlockTimeoutMillis == duration
                 Surface(
-                    modifier = Modifier.fillMaxWidth().clickable {
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = settings.lockOnScreenOff) {
                         scope.launch { AppPreferences.setUnlockTimeout(context, duration) }
                     },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    color = if (selected && settings.lockOnScreenOff) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -381,6 +399,9 @@ private fun SettingsScreen() {
                     }
                 }
             }
+        }
+        Button(onClick = UnlockedSessionManager::clear, modifier = Modifier.fillMaxWidth()) {
+            Text("Lock all apps now")
         }
         SettingRow(
             title = "Biometric unlock",
@@ -445,14 +466,4 @@ private fun isAccessibilityEnabled(context: android.content.Context): Boolean {
     ).orEmpty()
     val service = ComponentName(context, AppLockAccessibilityService::class.java).flattenToString()
     return enabledServices.split(':').any { it.equals(service, ignoreCase = true) }
-}
-
-private fun selectedSystemSettings(context: android.content.Context) {
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
-        )
-    }.onFailure {
-        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-    }
 }

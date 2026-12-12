@@ -6,9 +6,9 @@ import android.graphics.Canvas
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.ComponentActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.Image
@@ -30,6 +30,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class LockOverlayActivity : FragmentActivity() {
     private var promptStarted = false
@@ -66,6 +69,8 @@ class LockOverlayActivity : FragmentActivity() {
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            Toast.makeText(this, R.string.authentication_setup_required, Toast.LENGTH_LONG).show()
+            returnHome()
             return
         }
         val prompt = BiometricPrompt(
@@ -73,8 +78,16 @@ class LockOverlayActivity : FragmentActivity() {
             ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    targetPackage?.let(UnlockedSessionManager::unlock)
-                    finishWithoutAnimation()
+                    val packageName = targetPackage
+                    if (packageName == null) {
+                        returnHome()
+                    } else {
+                        lifecycleScope.launch {
+                            val timeout = AppPreferences.settings(applicationContext).first().unlockTimeoutMillis
+                            UnlockedSessionManager.unlock(packageName, timeout)
+                            finishWithoutAnimation()
+                        }
+                    }
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
